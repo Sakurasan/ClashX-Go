@@ -42,7 +42,6 @@ func (a *app) aboutView() {
 		// filter to a 2x bitmap so the 96pt logo stays crisp on Retina
 		// (the 32px menu-bar glyph made it look blurry).
 		src, err := png.Decode(bytes.NewReader(appIconPNG))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if err != nil {
 			img := image.NewRGBA(image.Rect(0, 0, 192, 192))
 			drawGlyph(img, img.Rect, color.NRGBA{R: 37, G: 99, B: 235, A: 255})
@@ -62,12 +61,10 @@ func (a *app) aboutView() {
 				ui.Image(aboutIcon).Style(style.Width(128), style.Height(128))
 				ui.Text("ClashX Go").Style(style.FontSize(24), style.FontWeight(600), style.Margin(14, 0, 0, 0))
 				ui.Text(T("版本: ")+displayVersion()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Margin(4, 0, 0, 0))
-				// TODO(mygo 1.0): .Background(style.Palette.Text.Alpha(0.06)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Style(style.Margin(10, 0, 0, 0), style.Padding(3, 10), style.Radius(11), style.Background(style.Palette.
 					Text.Alpha(0.06))).Children(func() {
 					ui.Text("Meta Core "+core.CoreVersion).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if rev != "" && built != "" {
 					ui.Text(built).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.Margin(6, 0, 0, 0))
 				}

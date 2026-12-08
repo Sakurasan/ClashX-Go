@@ -19,11 +19,9 @@ func (p *panelApp) routingPane() {
 		ui.Text(T("在规则模式下，这些应用的流量会在域名规则之前按下面的选择分流。TUN 与系统代理都生效。")).
 			Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		settingsGroup(T("应用规则"), func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(a.settings.appRules) == 0 {
 				ui.Text(T("还没有添加应用。")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			}
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i := range a.settings.appRules {
 				i := i
 				rule := a.settings.appRules[i]
@@ -32,7 +30,6 @@ func (p *panelApp) routingPane() {
 						ui.Text(rule.Name).Style(s.FontSize(13))
 						ui.Text("PROCESS-NAME "+rule.Process).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 					})
-					// TODO(mygo 1.0): .Background(s.Palette.Text.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Row().Style(s.Padding(2), s.Radius(7), s.Background(s.Palette.Text.Alpha(0.08))).Children(func() {
 						choiceSegment(T("直连"), rule.Target == "direct", func() {
 							a.setAppRuleTarget(i, "direct")
@@ -48,7 +45,6 @@ func (p *panelApp) routingPane() {
 				settingsAction("+ "+T("添加应用…"), a.addAppRules)
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.ruleDirty {
 			ui.Text(T("有未应用的修改")).Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
 		}
