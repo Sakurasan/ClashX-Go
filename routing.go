@@ -6,50 +6,54 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // routingPane lists the per-application rules. They are written at the top
 // of the running rule list (PROCESS-NAME plus a bundle-path regex) so they
 // win over the profile's domain rules in rule mode.
-func (p *panelApp) routingPane(c *ui.Context) {
-	t := c.Theme()
+func (p *panelApp) routingPane() {
 	a := p.app
-	ui.Column(c).FillWidth().Gap(12).Children(func() {
-		ui.Text(c, T("在规则模式下，这些应用的流量会在域名规则之前按下面的选择分流。TUN 与系统代理都生效。")).
-			FontSize(11).TextColor(t.TextMuted)
-		settingsGroup(c, T("应用规则"), func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		ui.Text(T("在规则模式下，这些应用的流量会在域名规则之前按下面的选择分流。TUN 与系统代理都生效。")).
+			Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		settingsGroup(T("应用规则"), func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(a.settings.appRules) == 0 {
-				ui.Text(c, T("还没有添加应用。")).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(T("还没有添加应用。")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			}
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i := range a.settings.appRules {
 				i := i
 				rule := a.settings.appRules[i]
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-					ui.Column(c).Gap(1).Grow(1).Children(func() {
-						ui.Text(c, rule.Name).FontSize(13)
-						ui.Text(c, "PROCESS-NAME "+rule.Process).FontSize(10).TextColor(t.TextMuted).SingleLine()
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+					ui.Column().Style(s.Gap(1), s.Grow(1)).Children(func() {
+						ui.Text(rule.Name).Style(s.FontSize(13))
+						ui.Text("PROCESS-NAME "+rule.Process).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 					})
-					ui.Row(c).Padding(2).Radius(7).Background(t.Text.Alpha(0.08)).Children(func() {
-						choiceSegment(c, T("直连"), rule.Target == "direct", func() {
+					// TODO(mygo 1.0): .Background(s.Palette.Text.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Row().Style(s.Padding(2), s.Radius(7), s.Background(s.Palette.Text.Alpha(0.08))).Children(func() {
+						choiceSegment(T("直连"), rule.Target == "direct", func() {
 							a.setAppRuleTarget(i, "direct")
 						})
-						choiceSegment(c, T("代理"), rule.Target != "direct", func() {
+						choiceSegment(T("代理"), rule.Target != "direct", func() {
 							a.setAppRuleTarget(i, "proxy")
 						})
 					})
-					settingsDanger(c, T("删除"), func() { a.removeAppRule(i) })
+					settingsDanger(T("删除"), func() { a.removeAppRule(i) })
 				})
 			}
-			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-				settingsAction(c, "+ "+T("添加应用…"), a.addAppRules)
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+				settingsAction("+ "+T("添加应用…"), a.addAppRules)
 			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.ruleDirty {
-			ui.Text(c, T("有未应用的修改")).FontSize(11).TextColor(t.Warning)
+			ui.Text(T("有未应用的修改")).Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
 		}
-		ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-			nativeButton(c, T("保存并应用"), buttonPrimary, a.applyAppRules)
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+			nativeButton(T("保存并应用"), buttonPrimary, a.applyAppRules)
 		})
 	})
 }

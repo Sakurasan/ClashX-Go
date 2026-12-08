@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -290,22 +291,23 @@ func saveSettings(dir string, s *settings) {
 
 // settingsPane is the 通用 page, laid out like ClashX Meta's: compact rows
 // with the label left and the control right, grouped in rounded boxes.
-func (p *panelApp) settingsPane(c *ui.Context) {
+func (p *panelApp) settingsPane() {
 	s := p.app.settings
-	t := c.Theme()
-	ui.Column(c).FillWidth().Gap(14).Children(func() {
-		settingsGroup(c, T("语言"), func() {
-			settingsRow(c, T("界面语言"), func() {
-				ui.Row(c).Padding(2).Radius(7).Background(t.Text.Alpha(0.08)).Children(func() {
-					choiceSegment(c, T("跟随系统"), s.lang == "", func() { p.app.setLanguage("") })
-					choiceSegment(c, "简体中文", s.lang == "zh", func() { p.app.setLanguage("zh") })
-					choiceSegment(c, "English", s.lang == "en", func() { p.app.setLanguage("en") })
+
+	ui.Column().Style(style.Width(style.Fill), style.Gap(14)).Children(func() {
+		settingsGroup(T("语言"), func() {
+			settingsRow(T("界面语言"), func() {
+				// TODO(mygo 1.0): .Background(style.Palette.Text.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Style(style.Padding(2), style.Radius(7), style.Background(style.Palette.Text.Alpha(0.08))).Children(func() {
+					choiceSegment(T("跟随系统"), s.lang == "", func() { p.app.setLanguage("") })
+					choiceSegment("简体中文", s.lang == "zh", func() { p.app.setLanguage("zh") })
+					choiceSegment("English", s.lang == "en", func() { p.app.setLanguage("en") })
 				})
 			})
-			ui.Text(c, T("跟随系统时使用 macOS 的首选语言。")).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(T("跟随系统时使用 macOS 的首选语言。")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
-		settingsGroup(c, "", func() {
-			settingsSwitch(c, T("开机启动"), &s.startAtLogin, func() {
+		settingsGroup("", func() {
+			settingsSwitch(T("开机启动"), &s.startAtLogin, func() {
 				if err := mygo.App.SetOpenAtLogin(s.startAtLogin); err != nil {
 					// Roll the switch back and surface the error.
 					s.startAtLogin = !s.startAtLogin
@@ -318,65 +320,73 @@ func (p *panelApp) settingsPane(c *ui.Context) {
 				}
 				saveSettings(coreDir(), p.app.settings)
 			})
-			settingsSwitch(c, T("减少通知"), &s.noNotify, func() {
+			settingsSwitch(T("减少通知"), &s.noNotify, func() {
 				saveSettings(coreDir(), p.app.settings)
 			})
-			settingsSwitch(c, T("自动检查更新"), &s.autoCheckUpd, func() {
+			settingsSwitch(T("自动检查更新"), &s.autoCheckUpd, func() {
 				saveSettings(coreDir(), p.app.settings)
 			})
-			settingsRow(c, T("更新渠道"), func() {
-				ui.Row(c).Padding(2).Radius(7).Background(t.Text.Alpha(0.08)).Children(func() {
-					choiceSegment(c, T("稳定版"), s.updateChannel != "nightly", func() {
+			settingsRow(T("更新渠道"), func() {
+				// TODO(mygo 1.0): .Background(style.Palette.Text.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Style(style.Padding(2), style.Radius(7), style.Background(style.Palette.Text.Alpha(0.08))).Children(func() {
+					choiceSegment(T("稳定版"), s.updateChannel != "nightly", func() {
 						p.app.setUpdateChannel("stable")
 					})
-					choiceSegment(c, "Nightly", s.updateChannel == "nightly", func() {
+					choiceSegment("Nightly", s.updateChannel == "nightly", func() {
 						p.app.setUpdateChannel("nightly")
 					})
 				})
 			})
-			ui.Text(c, T("Nightly 为 main 分支的每日自动构建，可能不稳定。")).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(T("Nightly 为 main 分支的每日自动构建，可能不稳定。")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
-		settingsGroup(c, T("Clash 设置"), func() {
-			settingsSwitch(c, T("启用 IPv6"), &s.ipv6, func() {
+		settingsGroup(T("Clash 设置"), func() {
+			settingsSwitch(T("启用 IPv6"), &s.ipv6, func() {
 				saveSettings(coreDir(), p.app.settings)
 			})
-			settingsInputRow(c, T("代理端口"), func(label ui.Element) {
-				ui.TextInput(c, &s.mixedPort).Width(150).LabelledBy(label)
+			settingsInputRow(T("代理端口"), func(label ui.Element) {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.mixedPort in a *ui.Signal and pass it
+				ui.TextInput(&s.mixedPort).Style(style.Width(150)).LabelledBy(label)
 			})
-			settingsInputRow(c, T("Api 端口"), func(label ui.Element) {
-				ui.TextInput(c, &s.controller).Width(150).LabelledBy(label)
+			settingsInputRow(T("Api 端口"), func(label ui.Element) {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.controller in a *ui.Signal and pass it
+				ui.TextInput(&s.controller).Style(style.Width(150)).LabelledBy(label)
 			})
-			settingsInputRow(c, T("Api 密钥"), func(label ui.Element) {
-				ui.TextInput(c, &s.secret).Width(150).Placeholder(T("可选")).LabelledBy(label)
+			settingsInputRow(T("Api 密钥"), func(label ui.Element) {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.secret in a *ui.Signal and pass it
+				ui.TextInput(&s.secret).Placeholder(T("可选")).Style(style.Width(150)).LabelledBy(label)
 			})
-			settingsSwitch(c, T("允许局域网控制（不推荐）"), &s.allowLAN, func() {
+			settingsSwitch(T("允许局域网控制（不推荐）"), &s.allowLAN, func() {
 				saveSettings(coreDir(), p.app.settings)
 			})
-			ui.Text(c, T("保存并重启核心后生效")).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(T("保存并重启核心后生效")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
-		settingsGroup(c, T("在特定 WiFi SSID 下自动暂停"), func() {
-			ui.Text(c, T("使用英文逗号 (,) 分隔")).FontSize(11).TextColor(t.TextMuted)
-			ui.TextInput(c, &s.suspendSSIDs)
+		settingsGroup(T("在特定 WiFi SSID 下自动暂停"), func() {
+			ui.Text(T("使用英文逗号 (,) 分隔")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.suspendSSIDs in a *ui.Signal and pass it
+			ui.TextInput(&s.suspendSSIDs)
 		})
-		settingsGroup(c, T("代理延迟测试地址"), func() {
-			ui.TextInput(c, &s.benchmarkURL).Placeholder(defaultBenchmarkURL)
+		settingsGroup(T("代理延迟测试地址"), func() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.benchmarkURL in a *ui.Signal and pass it
+			ui.TextInput(&s.benchmarkURL).Placeholder(defaultBenchmarkURL)
 		})
-		settingsGroup(c, T("忽略这些主机与域的代理设置"), func() {
-			ui.Text(c, T("使用英文逗号 (,) 分隔")).FontSize(11).TextColor(t.TextMuted)
-			ui.TextInput(c, &s.proxyBypass)
-			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-				settingsAction(c, T("重置"), func() {
+		settingsGroup(T("忽略这些主机与域的代理设置"), func() {
+			ui.Text(T("使用英文逗号 (,) 分隔")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.proxyBypass in a *ui.Signal and pass it
+			ui.TextInput(&s.proxyBypass)
+			ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
+				settingsAction(T("重置"), func() {
 					s.proxyBypass = defaultProxyBypass
 					saveSettings(coreDir(), p.app.settings)
 					p.app.win.Update(func() {})
 				})
 			})
 		})
-		settingsGroup(c, T("配置文件"), func() {
-			settingsInputRow(c, T("本地配置"), func(label ui.Element) {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.TextInput(c, &s.configPath).Width(240).Placeholder("config.yaml").LabelledBy(label)
-					settingsAction(c, T("浏览…"), func() {
+		settingsGroup(T("配置文件"), func() {
+			settingsInputRow(T("本地配置"), func(label ui.Element) {
+				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.configPath in a *ui.Signal and pass it
+					ui.TextInput(&s.configPath).Placeholder("config.yaml").Style(style.Width(240)).LabelledBy(label)
+					settingsAction(T("浏览…"), func() {
 						files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 							Title:   T("选择 Clash 配置"),
 							Filters: []mygo.FileFilter{{Name: "YAML 配置", Extensions: []string{"yaml", "yml"}}},
@@ -387,8 +397,8 @@ func (p *panelApp) settingsPane(c *ui.Context) {
 					})
 				})
 			})
-			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-				nativeButton(c, T("保存并重启核心"), buttonPrimary, p.saveAndRestart)
+			ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
+				nativeButton(T("保存并重启核心"), buttonPrimary, p.saveAndRestart)
 			})
 		})
 	})

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/smallnest/uix/components/input"
@@ -36,15 +37,16 @@ func (a *app) showSubscriptionDialog() {
 	d.win.Center()
 }
 
-func (d *subscriptionDialog) view(c *ui.Context) {
+func (d *subscriptionDialog) view() {
+	c := ui.Current()
 	t := c.Theme()
 	c.SetTheme(appleTheme(t.Dark))
-	ui.Column(c).Fill().Padding(16).Gap(10).Children(func() {
-		ui.Text(c, T("Clash 订阅链接 — 下载后作为一个托管配置文件加入列表")).FontSize(12).TextColor(t.TextMuted)
-		input.Input(c, input.Props{Value: &d.url, Placeholder: "https://…/subscribe?token=…"}).FillWidth()
-		ui.Row(c).FillWidth().Gap(8).Justify(ui.End).Children(func() {
-			nativeButton(c, T("取消"), buttonSecondary, d.win.Hide)
-			nativeButton(c, T("添加"), buttonPrimary, d.save)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(10)).Children(func() {
+		ui.Text(T("Clash 订阅链接 — 下载后作为一个托管配置文件加入列表")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		input.Input(input.Props{Value: &d.url, Placeholder: "https://…/subscribe?token=…"}).FillWidth()
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
+			nativeButton(T("取消"), buttonSecondary, d.win.Hide)
+			nativeButton(T("添加"), buttonPrimary, d.save)
 		})
 	})
 }

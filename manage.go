@@ -4,9 +4,11 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // manageWindow is the ClashX-style 托管的配置文件 list: every managed
 // subscription with its link and update time, edited with 添加/更新/删除.
 type manageWindow struct {
@@ -39,40 +41,43 @@ func (a *app) showManageWindow() {
 	m.win.Update(func() {})
 }
 
-func (m *manageWindow) view(c *ui.Context) {
+func (m *manageWindow) view() {
+	c := ui.Current()
 	t := c.Theme()
 	c.SetTheme(appleTheme(t.Dark))
 	profiles := m.app.settings.profiles
-	ui.Column(c).Fill().Padding(14).Gap(10).Children(func() {
-		ui.Text(c, "托管的配置文件：").FontSize(13).Bold()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(14), s.Gap(10)).Children(func() {
+		ui.Text("托管的配置文件：").Style(s.FontSize(13), s.FontWeight(s.Bold))
 		cols := []ui.TableColumn{
 			{Title: T("链接")},
 			{Title: T("配置文件名称"), Width: 150},
 			{Title: T("更新时间"), Width: 110},
 		}
-		if ui.Table(c, &m.list, cols, len(profiles), func(row, col int) {
+		// TODO(mygo 1.0): ui.Table takes the items and a key in 1.0, not a *ListState: ui.Table(items, key, columns, func(it T, col int) { … }); selection is .Select or .SelectMany
+		ui.Table(&m.list, cols, len(profiles), func(row, col int) {
 			p := profiles[row]
 			switch col {
 			case 0:
-				ui.Text(c, p.URL).SingleLine().TruncateMiddle()
+				ui.Text(p.URL).Style(s.SingleLine(true)).TruncateMiddle()
 			case 1:
-				ui.Text(c, p.Name).SingleLine()
+				ui.Text(p.Name).Style(s.SingleLine(true))
 			case 2:
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if p.UpdatedAt.IsZero() {
-					ui.Text(c, "—")
+					ui.Text("—")
 				} else {
-					ui.Text(c, p.UpdatedAt.Local().Format("01-02 15:04"))
+					ui.Text(p.UpdatedAt.Local().Format("01-02 15:04"))
 				}
 			}
-		}).Grow(1).Submitted() {
+		}).Style(s.Grow(1)).OnSubmit(func() {
 			if p := m.current(); p != nil {
 				m.app.selectProfile(p.Name)
 			}
-		}
-		ui.Row(c).Gap(8).Children(func() {
-			nativeButton(c, T("添加"), buttonPrimary, m.app.showSubscriptionDialog)
-			nativeButton(c, T("更新"), buttonSecondary, m.onUpdate)
-			nativeButton(c, T("删除"), buttonDestructive, m.onDelete)
+		})
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			nativeButton(T("添加"), buttonPrimary, m.app.showSubscriptionDialog)
+			nativeButton(T("更新"), buttonSecondary, m.onUpdate)
+			nativeButton(T("删除"), buttonDestructive, m.onDelete)
 		})
 	})
 }

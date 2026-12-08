@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/smallnest/uix/components/empty"
@@ -102,41 +103,41 @@ func (p *panelApp) pollConnections() {
 
 // connectionsPane is the native diagnostics page: the live connection table
 // and the rule list the core matches against.
-func (p *panelApp) connectionsPane(c *ui.Context) {
+func (p *panelApp) connectionsPane() {
 	a := p.app
-	ui.Column(c).FillWidth().Grow(1).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Children(func() {
-			segmented.Segmented(c, segmented.Props{
+	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill)).Children(func() {
+			segmented.Segmented(segmented.Props{
 				Selected: &p.connView,
 				Labels:   []string{T("活动连接"), T("规则列表")},
 				Label:    T("连接视图"),
 			}).Width(230)
 		})
 		if !a.ctrl.State().Running {
-			empty.Empty(c, empty.Props{
+			empty.Empty(empty.Props{
 				Title:       T("核心未运行"),
 				Description: T("启动核心后可在这里查看实时连接与规则。"),
 			})
 			return
 		}
 		if p.connView == connViewRules {
-			p.rulesView(c)
+			p.rulesView()
 			return
 		}
-		p.activeConnsView(c)
+		p.activeConnsView()
 	})
 }
 
 // activeConnsView lists the live connections with the rule that matched
 // each one, the proxy chain carrying it and its transferred bytes.
-func (p *panelApp) activeConnsView(c *ui.Context) {
-	t := c.Theme()
+func (p *panelApp) activeConnsView() {
 	a := p.app
 	rows := p.filteredConnections()
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.TextInput(c, &p.connFilter).Grow(1).Placeholder(T("搜索主机、进程或规则…")).
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.connFilter in a *ui.Signal and pass it
+		ui.TextInput(&p.connFilter).Placeholder(T("搜索主机、进程或规则…")).Style(style.Grow(1)).
 			OnChange(func() { p.connSel = -1 })
-		nativeButton(c, T("关闭所有连接"), buttonSecondary, func() { go a.closeConnections() })
+		nativeButton(T("关闭所有连接"), buttonSecondary, func() { go a.closeConnections() })
 	})
 	var total int
 	var down, up int64
@@ -148,16 +149,17 @@ func (p *panelApp) activeConnsView(c *ui.Context) {
 	if p.connFilter != "" {
 		summary += fmt.Sprintf(T(" · 匹配 %d"), len(rows))
 	}
-	ui.Text(c, summary).FontSize(11).TextColor(t.TextMuted)
+	ui.Text(summary).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.connErr != "" {
-		ui.Text(c, T("读取连接失败: ")+p.connErr).FontSize(11).TextColor(t.Danger).SingleLine()
+		ui.Text(T("读取连接失败: ")+p.connErr).Style(style.FontSize(11), style.TextColor(style.Palette.Danger), style.SingleLine(true))
 	}
 	if p.conns == nil {
-		empty.Empty(c, empty.Props{Title: T("正在读取连接…")})
+		empty.Empty(empty.Props{Title: T("正在读取连接…")})
 		return
 	}
 	if len(rows) == 0 {
-		empty.Empty(c, empty.Props{
+		empty.Empty(empty.Props{
 			Title:       T("暂无匹配的连接"),
 			Description: T("有新的连接时会自动出现在这里。"),
 		})
@@ -170,30 +172,30 @@ func (p *panelApp) activeConnsView(c *ui.Context) {
 			return
 		}
 		conn := rows[row]
-		if m.Item(T("复制主机")).Chosen() {
+		m.Item(T("复制主机")).OnClick(func() {
 			copyText(connHost(conn))
-		}
-		if m.Item(T("复制进程")).Chosen() {
+		})
+		m.Item(T("复制进程")).OnClick(func() {
 			copyText(connProcess(conn))
-		}
-		if m.Item(T("复制规则")).Chosen() {
+		})
+		m.Item(T("复制规则")).OnClick(func() {
 			copyText(connRule(conn))
-		}
-		if m.Item(T("复制链路")).Chosen() {
+		})
+		m.Item(T("复制链路")).OnClick(func() {
 			copyText(connChain(conn))
-		}
+		})
 		m.Separator()
-		if m.Item(T("关闭此连接")).Chosen() {
+		m.Item(T("关闭此连接")).OnClick(func() {
 			go p.app.closeConnection(conn.ID)
-		}
+		})
 	}
 	cols := []ui.TableColumn{
 		{Title: T("主机"), MinWidth: 120},
 		{Title: T("匹配规则"), Width: 110, MinWidth: 70},
 		{Title: T("链路"), Width: 90, MinWidth: 60},
-		{Title: T("流量"), Width: 124, MinWidth: 80, Align: ui.End},
+		{Title: T("流量"), Width: 124, MinWidth: 80, Align: style.End},
 	}
-	submitted := table.Table(c, table.Props{
+	submitted := table.Table(table.Props{
 		State:   &p.connTable,
 		Columns: cols,
 		Rows:    len(rows),
@@ -203,14 +205,14 @@ func (p *panelApp) activeConnsView(c *ui.Context) {
 			case 0:
 				// Middle ellipsis keeps the port: "api.example.com:443" cut at
 				// the end says nothing about where the connection went.
-				ui.Text(c, connHost(conn)).SingleLine().TruncateMiddle()
+				ui.Text(connHost(conn)).Style(style.SingleLine(true)).TruncateMiddle()
 			case 1:
-				ui.Text(c, connRule(conn)).SingleLine().TruncateMiddle()
+				ui.Text(connRule(conn)).Style(style.SingleLine(true)).TruncateMiddle()
 			case 2:
-				ui.Text(c, connChain(conn)).SingleLine().TruncateMiddle()
+				ui.Text(connChain(conn)).Style(style.SingleLine(true)).TruncateMiddle()
 			default:
-				ui.Text(c, fmt.Sprintf("↓%s ↑%s",
-					compactBytes(conn.Download), compactBytes(conn.Upload))).FontSize(11).SingleLine()
+				ui.Textf("↓%s ↑%s",
+					compactBytes(conn.Download), compactBytes(conn.Upload)).Style(style.FontSize(11), style.SingleLine(true))
 			}
 		},
 	}).Grow(1).KeepScrollbars(true).ScrollbarAxes(false, true).Submitted()
@@ -218,22 +220,22 @@ func (p *panelApp) activeConnsView(c *ui.Context) {
 		conn := rows[p.connSel]
 		go p.showConnDetail(conn)
 	}
-	ui.Text(c, T("双击一行查看连接详情")).FontSize(10).TextColor(t.TextMuted)
+	ui.Text(T("双击一行查看连接详情")).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
 }
 
 // rulesView lists the rules in the order the core matches them, with a
 // filter for finding which rule sends a domain somewhere.
-func (p *panelApp) rulesView(c *ui.Context) {
-	t := c.Theme()
+func (p *panelApp) rulesView() {
 	rules := p.filteredRules()
-	ui.TextInput(c, &p.ruleFilter).FillWidth().Placeholder(T("搜索规则…"))
-	ui.Text(c, fmt.Sprintf(T("共 %d 条规则"), len(rules))).FontSize(11).TextColor(t.TextMuted)
+	// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.ruleFilter in a *ui.Signal and pass it
+	ui.TextInput(&p.ruleFilter).Placeholder(T("搜索规则…")).Style(style.Width(style.Fill))
+	ui.Textf(T("共 %d 条规则"), len(rules)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 	if len(p.rules) == 0 {
-		empty.Empty(c, empty.Props{Title: T("正在读取规则…")})
+		empty.Empty(empty.Props{Title: T("正在读取规则…")})
 		return
 	}
 	if len(rules) == 0 {
-		empty.Empty(c, empty.Props{Title: T("暂无匹配的规则")})
+		empty.Empty(empty.Props{Title: T("暂无匹配的规则")})
 		return
 	}
 	cols := []ui.TableColumn{
@@ -241,7 +243,7 @@ func (p *panelApp) rulesView(c *ui.Context) {
 		{Title: T("内容"), MinWidth: 120},
 		{Title: T("策略"), Width: 140, MinWidth: 80},
 	}
-	table.Table(c, table.Props{
+	table.Table(table.Props{
 		State:   &p.ruleTable,
 		Columns: cols,
 		Rows:    len(rules),
@@ -249,11 +251,11 @@ func (p *panelApp) rulesView(c *ui.Context) {
 			rule := rules[row]
 			switch col {
 			case 0:
-				ui.Text(c, rule.Type).SingleLine()
+				ui.Text(rule.Type).Style(style.SingleLine(true))
 			case 1:
-				ui.Text(c, orDash(rule.Payload)).SingleLine().TruncateMiddle()
+				ui.Text(orDash(rule.Payload)).Style(style.SingleLine(true)).TruncateMiddle()
 			default:
-				ui.Text(c, orDash(rule.Proxy)).SingleLine()
+				ui.Text(orDash(rule.Proxy)).Style(style.SingleLine(true))
 			}
 		},
 	}).Grow(1).KeepScrollbars(true).ScrollbarAxes(false, true)
