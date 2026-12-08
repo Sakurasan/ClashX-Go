@@ -2,27 +2,31 @@ package main
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // manageWindow is the ClashX-style 托管的配置文件 list: every managed
 // subscription with its link and update time, edited with 添加/更新/删除.
 type manageWindow struct {
-	app      *app
-	win      *mygo.Window
-	list     ui.ListState
-	selected int
+	app *app
+	win *mygo.Window
+	// list is the subscriptions the table shows; sel is the row chosen.
+	list *ui.Signal[[]subscriptionProfile]
+	sel  *ui.Signal[string]
 }
 
 func (a *app) showManageWindow() {
 	m := a.manage
 	if m == nil {
-		m = &manageWindow{app: a, selected: -1}
-		m.list.Selected = &m.selected
+		m = &manageWindow{
+			app:  a,
+			list: ui.NewSignalFunc[[]subscriptionProfile](nil, slices.Equal),
+			sel:  ui.NewSignal(""),
+		}
 		m.win = mygo.NewWindow(mygo.WindowOptions{
 			Title: T("托管的配置文件"), Width: 640, Height: 360,
 			Hidden: true, DisableMinimize: true,
@@ -31,60 +35,59 @@ func (a *app) showManageWindow() {
 		m.win.OnClose(a.closeToHide(m.win))
 		a.manage = m
 	}
-	for i, p := range a.settings.profiles {
-		if p.Name == a.settings.activeProfile {
-			m.selected = i
-		}
-	}
+	m.list.Set(a.settings.profiles)
+	m.sel.Set(a.settings.activeProfile)
 	m.win.Show()
 	m.win.Center()
-	m.win.Update(func() {})
 }
 
 func (m *manageWindow) view() {
 	c := ui.Current()
-	t := c.Theme()
-	c.SetTheme(appleTheme(t.Dark))
-	profiles := m.app.settings.profiles
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(14), s.Gap(10)).Children(func() {
-		ui.Text("托管的配置文件：").Style(s.FontSize(13), s.FontWeight(s.Bold))
-		cols := []ui.TableColumn{
-			{Title: T("链接")},
-			{Title: T("配置文件名称"), Width: 150},
-			{Title: T("更新时间"), Width: 110},
-		}
-		// TODO(mygo 1.0): ui.Table takes the items and a key in 1.0, not a *ListState: ui.Table(items, key, columns, func(it T, col int) { … }); selection is .Select or .SelectMany
-		ui.Table(&m.list, cols, len(profiles), func(row, col int) {
-			p := profiles[row]
-			switch col {
-			case 0:
-				ui.Text(p.URL).Style(s.SingleLine(true)).TruncateMiddle()
-			case 1:
-				ui.Text(p.Name).Style(s.SingleLine(true))
-			case 2:
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if p.UpdatedAt.IsZero() {
-					ui.Text("—")
-				} else {
-					ui.Text(p.UpdatedAt.Local().Format("01-02 15:04"))
-				}
+	c.SetThemes(appleTheme(false), appleTheme(true))
+	ui.Dynamic(func() {
+		langRev.Get()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(14), s.Gap(10)).Children(func() {
+			ui.Text("托管的配置文件：").Style(s.FontSize(13), s.FontWeight(s.Bold))
+			cols := []ui.TableColumn{
+				{Title: T("链接")},
+				{Title: T("配置文件名称"), Width: 150},
+				{Title: T("更新时间"), Width: 110},
 			}
-		}).Style(s.Grow(1)).OnSubmit(func() {
-			if p := m.current(); p != nil {
-				m.app.selectProfile(p.Name)
-			}
-		})
-		ui.Row().Style(s.Gap(8)).Children(func() {
-			nativeButton(T("添加"), buttonPrimary, m.app.showSubscriptionDialog)
-			nativeButton(T("更新"), buttonSecondary, m.onUpdate)
-			nativeButton(T("删除"), buttonDestructive, m.onDelete)
+			t := dataTable(func() []subscriptionProfile { return m.list.Get() },
+				func(p subscriptionProfile) string { return p.Name }, cols, func(p subscriptionProfile, col int) {
+					switch col {
+					case 0:
+						ui.Text(p.URL).Style(s.SingleLine(true)).TruncateMiddle()
+					case 1:
+						ui.Text(p.Name).Style(s.SingleLine(true))
+					case 2:
+						if p.UpdatedAt.IsZero() {
+							ui.Text("—")
+						} else {
+							ui.Text(p.UpdatedAt.Local().Format("01-02 15:04"))
+						}
+					}
+				})
+			t.Rows.Select(m.sel)
+			t.Rows.OnActivate(func(p subscriptionProfile) { m.app.selectProfile(p.Name) })
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				nativeButton(T("添加"), buttonPrimary, m.app.showSubscriptionDialog)
+				nativeButton(T("更新"), buttonSecondary, m.onUpdate)
+				nativeButton(T("删除"), buttonDestructive, m.onDelete)
+			})
 		})
 	})
 }
 
 func (m *manageWindow) current() *subscriptionProfile {
-	if m.selected >= 0 && m.selected < len(m.app.settings.profiles) {
-		return &m.app.settings.profiles[m.selected]
+	name := m.sel.Peek()
+	if name == "" {
+		return nil
+	}
+	for i := range m.app.settings.profiles {
+		if m.app.settings.profiles[i].Name == name {
+			return &m.app.settings.profiles[i]
+		}
 	}
 	return nil
 }
@@ -96,15 +99,19 @@ func (m *manageWindow) onUpdate() {
 		return
 	}
 	a, name := m.app, p.Name
+	c := ui.Current()
 	go func() {
 		n, err := a.updateProfile(name)
 		if err != nil {
 			a.reportError(T("更新订阅"), err.Error())
 			return
 		}
-		a.menu.rebuild()
-		m.win.Update(func() {})
-		a.showToast(T("订阅已更新"), fmt.Sprintf("%s：%d 个节点。", name, n))
+		// The table and the toast belong to the window's thread.
+		c.Post(func() {
+			a.menu.rebuild()
+			m.list.Set(a.settings.profiles)
+			a.showToast(T("订阅已更新"), fmt.Sprintf("%s：%d 个节点。", name, n))
+		})
 	}()
 }
 
@@ -122,7 +129,7 @@ func (m *manageWindow) onDelete() {
 	if err != nil || r.Button != 0 {
 		return
 	}
-	m.selected = -1
+	m.sel.Set("")
 	m.app.removeProfile(p.Name)
-	m.win.Update(func() {})
+	m.list.Set(m.app.settings.profiles)
 }

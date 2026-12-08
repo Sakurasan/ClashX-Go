@@ -820,7 +820,7 @@ func (a *app) showSettings() {
 // showSettingsTab opens the settings window on a given tab (the menu's
 // 连接与规则 entry lands on the connections page).
 func (a *app) showSettingsTab(tab int) {
-	a.panel.tab = tab
+	a.panel.tab.Set(tab)
 	a.show()
 }
 
@@ -899,21 +899,20 @@ func (a *app) setLanguage(lang string) {
 		a.menu.rebuild()
 	}
 	a.onState(a.ctrl.State()) // the tray tool tip
+	// The windows build their labels from langRev, so they rebuild in the
+	// new language on the next frame.
+	langRev.Update(func(n int) int { return n + 1 })
 	if a.win != nil {
 		a.win.SetTitle(T("ClashX 设置"))
-		a.win.Update(func() {})
 	}
 	if a.aboutWin != nil {
 		a.aboutWin.SetTitle(T("关于 ClashX Go"))
-		a.aboutWin.Update(func() {})
 	}
 	if a.manage != nil && a.manage.win != nil {
 		a.manage.win.SetTitle(T("托管的配置文件"))
-		a.manage.win.Update(func() {})
 	}
 	if a.subDlg != nil && a.subDlg.win != nil {
 		a.subDlg.win.SetTitle(T("添加订阅"))
-		a.subDlg.win.Update(func() {})
 	}
 }
 

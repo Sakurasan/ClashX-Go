@@ -259,7 +259,7 @@ func (a *app) updateProfile(name string) (int, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = a.ctrl.Client().ReloadProvider(ctx, "provider")
-		a.win.Update(func() {})
+		a.bump()
 	}
 	return n, nil
 }

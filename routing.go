@@ -107,7 +107,7 @@ func (a *app) addAppRules() {
 	}
 	a.panel.ruleDirty = true
 	saveSettings(coreDir(), a.settings)
-	a.win.Update(func() {})
+	a.bump()
 }
 
 // appBundleInfo reads the display name and executable name from a .app's
@@ -144,7 +144,7 @@ func (a *app) setAppRuleTarget(i int, target string) {
 	a.settings.appRules[i].Target = target
 	a.panel.ruleDirty = true
 	saveSettings(coreDir(), a.settings)
-	a.win.Update(func() {})
+	a.bump()
 }
 
 func (a *app) removeAppRule(i int) {
@@ -154,7 +154,7 @@ func (a *app) removeAppRule(i int) {
 	a.settings.appRules = append(a.settings.appRules[:i], a.settings.appRules[i+1:]...)
 	a.panel.ruleDirty = true
 	saveSettings(coreDir(), a.settings)
-	a.win.Update(func() {})
+	a.bump()
 }
 
 // applyAppRules writes the rules into the running config through the normal
@@ -162,7 +162,7 @@ func (a *app) removeAppRule(i int) {
 func (a *app) applyAppRules() {
 	a.panel.ruleDirty = false
 	saveSettings(coreDir(), a.settings)
-	a.win.Update(func() {})
+	a.bump()
 	cfg := a.settingsConfig()
 	go func() {
 		if err := a.applyConfig(cfg); err != nil {

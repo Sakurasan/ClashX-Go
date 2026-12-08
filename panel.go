@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -12,6 +13,10 @@ import (
 
 	"clashx-go/core"
 )
+
+// langRev bumps when the interface language changes: the pages and windows
+// build their labels from it, so they rebuild in the new language.
+var langRev = ui.NewSignal(0)
 
 const (
 	tabGeneral = iota
@@ -45,8 +50,9 @@ type panelApp struct {
 
 	// Connections tab state, refreshed by connectionsLoop while the tab is
 	// visible. Owned by the main thread like the rest of the view.
-	conns         *ui.Signal[[]core.Connection]
+	conns         *ui.Signal[*core.Connections]
 	connErr       *ui.Signal[string]
+	running       *ui.Signal[bool]
 	connFetching  bool
 	connView      *ui.Signal[int]
 	connFilter    *ui.Signal[string]
@@ -55,7 +61,6 @@ type panelApp struct {
 	rulesFetching bool
 	rulesAt       time.Time
 	ruleFilter    *ui.Signal[string]
-	ruleSel       *ui.Signal[string]
 
 	// ruleDirty marks app-routing edits that have not been applied to the
 	// core yet.
@@ -76,14 +81,14 @@ func newPanelApp(a *app) *panelApp {
 		rev:          ui.NewSignal(0),
 		sg:           newSettingsSignals(a.settings),
 		shortcutSigs: map[string]*ui.Signal[string]{},
-		conns:        ui.NewSignal[[]core.Connection](nil),
+		conns:        ui.NewSignal[*core.Connections](nil),
 		connErr:      ui.NewSignal(""),
+		running:      ui.NewSignal(false),
 		connView:     ui.NewSignal(connViewActive),
 		connFilter:   ui.NewSignal(""),
 		connSel:      ui.NewSignal(""),
-		rules:        ui.NewSignal[[]core.Rule](nil),
+		rules:        ui.NewSignalFunc[[]core.Rule](nil, func(a, b []core.Rule) bool { return slices.Equal(a, b) }),
 		ruleFilter:   ui.NewSignal(""),
-		ruleSel:      ui.NewSignal(""),
 	}
 	for _, act := range a.shortcutActions() {
 		p.shortcutSigs[act.id] = ui.NewSignal(a.settings.shortcuts[act.id])
@@ -102,21 +107,21 @@ func (p *panelApp) bump() {
 func (p *panelApp) view() {
 	c := ui.Current()
 	p.ctx = c
-	c.SetTheme(appleTheme(c.Theme().Dark))
+	c.SetThemes(appleTheme(false), appleTheme(true))
 	// The window's hidden state follows as it changes; the poll reads it.
 	ui.Effect(func() { p.windowHidden = c.WindowHidden().Get() })
 	p.persistSettings()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(8, 12)).Children(func() {
-			p.tabBar()
-		})
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(s.Palette.Border))
 		// The body is rebuilt when the tab changes or a page bumps rev: the
 		// pages read the app's state as ordinary Go values, and signals carry
 		// what changes while they are shown.
 		ui.Dynamic(func() {
 			p.rev.Get()
-			if p.tab.Get() == tabConnections {
+			langRev.Get()
+			// Read once here: the pages below are built from this value.
+			tab := p.tab.Get()
+			p.tabBar()
+			if tab == tabConnections {
 				// The table scrolls itself, so this page must not sit inside
 				// the page scroll: a grow table in an unbounded scroller has
 				// no height.
@@ -128,7 +133,7 @@ func (p *panelApp) view() {
 			// Scroll the page: the 通用 tab is taller than the window.
 			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 20)).Children(func() {
-					switch p.tab.Get() {
+					switch tab {
 					case tabRouting:
 						p.routingPane()
 					case tabShortcuts:
@@ -161,49 +166,52 @@ func (p *panelApp) tabBar() {
 		{T("调试"), "hammer"},
 		{"Meta", "info.circle"},
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Gap(4)).Children(func() {
-		for i, tab := range tabs {
-			i, tab := i, tab
-			active := func() bool { return p.tab.Get() == i }
-			b := ui.ButtonBase().Label(tab.label).Style(
-				s.Padding(7, 12), s.Radius(8),
-				s.Background(func() s.Color {
-					if active() {
-						return s.Palette.Text.Alpha(0.07)
-					}
-					return s.Transparent
-				}),
-			)
-			b.Children(func() {
-				ui.Column().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
-					// The symbol's color is fixed when it is drawn, so the
-					// icon is rebuilt when the tab changes.
-					ui.Dynamic(func() {
-						ink := s.Palette.TextMuted
+	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(8, 12)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Gap(4)).Children(func() {
+			for i, tab := range tabs {
+				i, tab := i, tab
+				active := func() bool { return p.tab.Get() == i }
+				b := ui.ButtonBase().Label(tab.label).Style(
+					s.Padding(7, 12), s.Radius(8),
+					s.Background(func() s.Color {
 						if active() {
-							ink = s.Palette.Text
+							return s.Palette.Text.Alpha(0.07)
 						}
-						sfsymbols.Symbol(tab.symbol).Size(18).Color(ink)
+						return s.Transparent
+					}),
+				)
+				b.Children(func() {
+					ui.Column().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
+						// The symbol's color is fixed when it is drawn, so the
+						// icon is rebuilt when the tab changes.
+						ui.Dynamic(func() {
+							ink := s.Palette.TextMuted
+							if active() {
+								ink = s.Palette.Text
+							}
+							sfsymbols.Symbol(tab.symbol).Size(18).Color(ink)
+						})
+						ui.Text(tab.label).Style(
+							s.FontSize(11),
+							s.TextColor(func() s.Color {
+								if active() {
+									return s.Palette.Text
+								}
+								return s.Palette.TextMuted
+							}),
+							s.FontWeight(func() s.Weight {
+								if active() {
+									return s.Semibold
+								}
+								return s.Regular
+							}),
+						)
 					})
-					ui.Text(tab.label).Style(
-						s.FontSize(11),
-						s.TextColor(func() s.Color {
-							if active() {
-								return s.Palette.Text
-							}
-							return s.Palette.TextMuted
-						}),
-						s.FontWeight(func() s.Weight {
-							if active() {
-								return s.Semibold
-							}
-							return s.Regular
-						}),
-					)
 				})
-			})
-			b.OnClick(func() { p.tab.Set(i) })
-		}
+				b.OnClick(func() { p.tab.Set(i) })
+			}
+		})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(s.Palette.Border))
 	})
 }
 
@@ -229,7 +237,7 @@ func settingsInputRow(label string, control func(label ui.Element)) {
 // runs when the user flips it, not when the settings load.
 func settingsSwitch(label string, on *ui.Signal[bool], onChange func()) {
 	prev := on.Peek()
-	ui.Watch(on.Get, func(v bool) {
+	ui.Watch(on.Get, func(v, _ bool) {
 		if v != prev {
 			prev = v
 			onChange()
@@ -391,7 +399,7 @@ func (p *panelApp) metaPane() {
 			})
 		})
 		settingsGroup(T("应用"), func() {
-			ui.Row().Style(s.Width(s.Fill), s.Justify(s.JustStart)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
 				nativeButton(T("关于 ClashX Go"), buttonSecondary, a.showAbout)
 			})
 		})

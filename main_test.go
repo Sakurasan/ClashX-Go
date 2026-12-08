@@ -39,7 +39,7 @@ func testApp(t *testing.T) *app {
 // core running and needs no controller endpoints to build.
 func TestPanelSettings(t *testing.T) {
 	a := testApp(t)
-	p := &panelApp{app: a}
+	p := newPanelApp(a)
 	tt := ui.NewTester(p.view, 520, 720)
 	for _, tab := range []string{"通用", "连接", "分流", "全局快捷键", "调试", "Meta"} {
 		if !tt.HasText(tab) {
@@ -74,7 +74,8 @@ func TestPanelTabs(t *testing.T) {
 		tabDebug:     "还原系统代理",
 		tabMeta:      "Meta Core: " + core.CoreVersion,
 	} {
-		p := &panelApp{app: a, tab: tab}
+		p := newPanelApp(a)
+		p.tab.Set(tab)
 		tt := ui.NewTester(p.view, 520, 720)
 		if !tt.HasText(want) {
 			t.Errorf("tab %d missing %q, texts %q", tab, want, tt.Texts())
@@ -443,7 +444,7 @@ func TestRoutingPane(t *testing.T) {
 		{Name: "Telegram", Process: "Telegram", Path: "/Applications/Telegram.app", Target: "proxy"},
 		{Name: "Steam", Process: "steam_osx", Path: "/Applications/Steam.app", Target: "direct"},
 	}
-	p := &panelApp{app: a}
+	p := newPanelApp(a)
 	tt := ui.NewTester(p.routingPane, 520, 620)
 	for _, want := range []string{"Telegram", "PROCESS-NAME Telegram", "steam_osx", "直连", "代理", "添加应用…", "保存并应用"} {
 		if !tt.HasText(want) {
@@ -478,10 +479,11 @@ func TestConnHost(t *testing.T) {
 // The search box matches host, process, rule and chain and keeps the
 // newest-first order of the snapshot.
 func TestFilteredConnections(t *testing.T) {
-	p := &panelApp{connSel: -1, conns: &core.Connections{Connections: []core.Connection{
+	p := newPanelApp(testApp(t))
+	p.conns.Set(&core.Connections{Connections: []core.Connection{
 		{ID: "new", Metadata: core.ConnectionMetadata{Host: "example.com", Process: "Safari"}, RulePayload: "example.com"},
 		{ID: "old", Metadata: core.ConnectionMetadata{Host: "api.test", Process: "curl"}, Chains: []string{"HK", "PROXY"}},
-	}}}
+	}})
 	if got := p.filteredConnections(); len(got) != 2 || got[0].ID != "new" {
 		t.Fatalf("unfiltered = %+v", got)
 	}
@@ -490,13 +492,13 @@ func TestFilteredConnections(t *testing.T) {
 		"Safari": "new",
 		"hK":     "old", // case-insensitive chain match
 	} {
-		p.connFilter = q
+		p.connFilter.Set(q)
 		got := p.filteredConnections()
 		if len(got) != 1 || got[0].ID != wantID {
 			t.Errorf("filter %q = %+v, want %s", q, got, wantID)
 		}
 	}
-	p.connFilter = "nothing-matches"
+	p.connFilter.Set("nothing-matches")
 	if got := p.filteredConnections(); len(got) != 0 {
 		t.Errorf("unexpected rows: %+v", got)
 	}
@@ -505,8 +507,8 @@ func TestFilteredConnections(t *testing.T) {
 // TestConnectionsView renders the live table and the empty state.
 func TestConnectionsView(t *testing.T) {
 	a := testApp(t)
-	p := &panelApp{app: a, connSel: -1}
-	p.conns = &core.Connections{
+	p := newPanelApp(a)
+	p.conns.Set(&core.Connections{
 		DownloadTotal: 2048,
 		UploadTotal:   1024,
 		Connections: []core.Connection{{
@@ -519,7 +521,8 @@ func TestConnectionsView(t *testing.T) {
 			Download:    2 * 1024,
 			Upload:      100,
 		}},
-	}
+	})
+	p.running.Set(true)
 	tt := ui.NewTester(p.activeConnsView, 520, 620)
 	for _, want := range []string{"活动连接 1", "example.com:443", "HK → PROXY", "双击一行查看连接详情"} {
 		if !tt.HasText(want) {
@@ -527,7 +530,7 @@ func TestConnectionsView(t *testing.T) {
 		}
 	}
 
-	p.conns = nil
+	p.conns.Set(nil)
 	tt = ui.NewTester(p.activeConnsView, 520, 620)
 	if !tt.HasText("正在读取连接…") {
 		t.Errorf("loading state missing, texts %q", tt.Texts())
@@ -538,7 +541,8 @@ func TestConnectionsView(t *testing.T) {
 // core's matching order.
 func TestConnectionsPaneStates(t *testing.T) {
 	a := testApp(t)
-	p := &panelApp{app: a, tab: tabConnections, connSel: -1}
+	p := newPanelApp(a)
+	p.tab.Set(tabConnections)
 	tt := ui.NewTester(p.view, 520, 720)
 	for _, want := range []string{"活动连接", "规则列表", "核心未运行"} {
 		if !tt.HasText(want) {
@@ -546,18 +550,18 @@ func TestConnectionsPaneStates(t *testing.T) {
 		}
 	}
 
-	p.connView = connViewRules
-	p.rules = []core.Rule{
+	p.connView.Set(connViewRules)
+	p.rules.Set([]core.Rule{
 		{Type: "DomainSuffix", Payload: "example.com", Proxy: "Proxies"},
 		{Type: "MATCH", Payload: "", Proxy: "DIRECT"},
-	}
+	})
 	tt = ui.NewTester(p.rulesView, 520, 620)
 	for _, want := range []string{"DomainSuffix", "example.com", "Proxies", "共 2 条规则"} {
 		if !tt.HasText(want) {
 			t.Errorf("rules view missing %q, texts %q", want, tt.Texts())
 		}
 	}
-	p.ruleFilter = "direct" // case-insensitive policy match
+	p.ruleFilter.Set("direct") // case-insensitive policy match
 	if got := p.filteredRules(); len(got) != 1 || got[0].Type != "MATCH" {
 		t.Errorf("filteredRules(direct) = %+v", got)
 	}
@@ -595,7 +599,7 @@ func TestPanelSettingsEnglish(t *testing.T) {
 	uiLang = "en"
 	defer func() { uiLang = old }()
 	a := testApp(t)
-	p := &panelApp{app: a}
+	p := newPanelApp(a)
 	tt := ui.NewTester(p.view, 520, 720)
 	for _, want := range []string{"Connections", "Interface Language", "System", "Proxy Port", "Save & Restart Core", "Enable IPv6", "Check for Updates Automatically"} {
 		if !tt.HasText(want) {

@@ -185,7 +185,7 @@ func (p *panelApp) persistSettings() {
 // saves the settings then; loading the window does not count as a change.
 func bindSetting[T comparable](sig *ui.Signal[T], dst *T, st *settings) {
 	prev := sig.Peek()
-	ui.Watch(sig.Get, func(v T) {
+	ui.Watch(sig.Get, func(v, _ T) {
 		if v == prev {
 			return
 		}
@@ -323,15 +323,15 @@ func saveSettings(dir string, s *settings) {
 		SystemProxy:    s.systemProxy,
 		AllowLAN:       s.allowLAN,
 		TUN:            s.tun,
-		BlockQUIC:      p.sg.blockQUIC,
-		DNSProxy:       p.sg.dnsProxy,
+		BlockQUIC:      &s.blockQUIC,
+		DNSProxy:       &s.dnsProxy,
 		TunDNS:         s.tunDNS,
 		IPv6:           s.ipv6,
 		BenchmarkURL:   s.benchmarkURL,
 		ProxyBypass:    s.proxyBypass,
 		SuspendSSIDs:   s.suspendSSIDs,
 		NoNotify:       s.noNotify,
-		AutoCheckUpd:   p.sg.autoCheckUpd,
+		AutoCheckUpd:   &s.autoCheckUpd,
 		UpdateChannel:  s.updateChannel,
 		AppRules:       s.appRules,
 		Selections:     s.selections,
@@ -339,7 +339,7 @@ func saveSettings(dir string, s *settings) {
 		Lang:           s.lang,
 		Mode:           s.mode,
 		ProxyBackup:    s.proxyBackup,
-		ShowTraffic:    p.sg.showTraffic,
+		ShowTraffic:    &s.showTraffic,
 	}
 	data, err := json.MarshalIndent(w, "", "  ")
 	if err != nil {

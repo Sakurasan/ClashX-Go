@@ -13,9 +13,6 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
-	"github.com/smallnest/uix/components/empty"
-	"github.com/smallnest/uix/components/segmented"
-	"github.com/smallnest/uix/components/table"
 
 	"clashx-go/core"
 )
@@ -50,18 +47,18 @@ func (a *app) connectionsLoop() {
 // pollConnections runs on the main thread: it reads the view state, starts
 // at most one fetch, and lets the result land in the same thread.
 func (p *panelApp) pollConnections() {
-	if p.tab != tabConnections || p.connFetching {
+	if p.tab.Peek() != tabConnections || p.connFetching {
 		return
 	}
 	a := p.app
 	if !a.ctrl.State().Running {
-		p.conns = nil
-		p.connErr = ""
-		p.rules = nil
+		p.conns.Set(nil)
+		p.connErr.Set("")
+		p.rules.Set(nil)
 		p.rulesAt = time.Time{}
 		return
 	}
-	wantRules := p.connView == connViewRules &&
+	wantRules := p.connView.Peek() == connViewRules &&
 		!p.rulesFetching &&
 		time.Since(p.rulesAt) > rulesRefreshInterval
 	client := a.ctrl.Client()
@@ -81,19 +78,19 @@ func (p *panelApp) pollConnections() {
 		a.win.Update(func() {
 			p.connFetching = false
 			if err != nil {
-				p.connErr = err.Error()
+				p.connErr.Set(err.Error())
 			} else {
-				p.connErr = ""
+				p.connErr.Set("")
 				// Newest first, as the dashboards list them.
 				sort.SliceStable(conns.Connections, func(i, j int) bool {
 					return conns.Connections[i].Start.After(conns.Connections[j].Start)
 				})
-				p.conns = conns
+				p.conns.Set(conns)
 			}
 			if wantRules {
 				p.rulesFetching = false
 				if rulesErr == nil {
-					p.rules = rules
+					p.rules.Set(rules)
 					p.rulesAt = time.Now()
 				}
 			}
@@ -104,27 +101,21 @@ func (p *panelApp) pollConnections() {
 // connectionsPane is the native diagnostics page: the live connection table
 // and the rule list the core matches against.
 func (p *panelApp) connectionsPane() {
-	a := p.app
 	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.Gap(8)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill)).Children(func() {
-			segmented.Segmented(segmented.Props{
-				Selected: &p.connView,
-				Labels:   []string{T("活动连接"), T("规则列表")},
-				Label:    T("连接视图"),
-			}).Width(230)
+			ui.Segmented(p.connView, T("活动连接"), T("规则列表")).Label(T("连接视图")).Style(style.Width(230))
 		})
-		if !a.ctrl.State().Running {
-			empty.Empty(empty.Props{
-				Title:       T("核心未运行"),
-				Description: T("启动核心后可在这里查看实时连接与规则。"),
-			})
-			return
-		}
-		if p.connView == connViewRules {
-			p.rulesView()
-			return
-		}
-		p.activeConnsView()
+		ui.Dynamic(func() {
+			if !p.running.Get() {
+				emptyState(T("核心未运行"), T("启动核心后可在这里查看实时连接与规则。"))
+				return
+			}
+			if p.connView.Get() == connViewRules {
+				p.rulesView()
+				return
+			}
+			p.activeConnsView()
+		})
 	})
 }
 
@@ -132,143 +123,114 @@ func (p *panelApp) connectionsPane() {
 // each one, the proxy chain carrying it and its transferred bytes.
 func (p *panelApp) activeConnsView() {
 	a := p.app
-	rows := p.filteredConnections()
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.connFilter in a *ui.Signal and pass it
-		ui.TextInput(&p.connFilter).Placeholder(T("搜索主机、进程或规则…")).Style(style.Grow(1)).
-			OnChange(func() { p.connSel = -1 })
+		ui.TextInput(p.connFilter).Placeholder(T("搜索主机、进程或规则…")).Style(style.Grow(1))
 		nativeButton(T("关闭所有连接"), buttonSecondary, func() { go a.closeConnections() })
 	})
-	var total int
-	var down, up int64
-	if p.conns != nil {
-		total = len(p.conns.Connections)
-		down, up = p.conns.DownloadTotal, p.conns.UploadTotal
-	}
-	summary := fmt.Sprintf(T("活动连接 %d · 下载 %s · 上传 %s"), total, humanBytes(down), humanBytes(up))
-	if p.connFilter != "" {
-		summary += fmt.Sprintf(T(" · 匹配 %d"), len(rows))
-	}
-	ui.Text(summary).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if p.connErr != "" {
-		ui.Text(T("读取连接失败: ")+p.connErr).Style(style.FontSize(11), style.TextColor(style.Palette.Danger), style.SingleLine(true))
-	}
-	if p.conns == nil {
-		empty.Empty(empty.Props{Title: T("正在读取连接…")})
-		return
-	}
-	if len(rows) == 0 {
-		empty.Empty(empty.Props{
-			Title:       T("暂无匹配的连接"),
-			Description: T("有新的连接时会自动出现在这里。"),
-		})
-		return
-	}
-	p.connTable.Selected = &p.connSel
-	p.connTable.Key = func(row int) any { return rows[row].ID }
-	p.connTable.CellMenu = func(m *ui.Menu, row, col int) {
-		if row < 0 || row >= len(rows) {
-			return
+	// A search that narrows the list drops the row chosen in the old one.
+	ui.Watch(p.connFilter.Get, func(_, _ string) { p.connSel.Set("") })
+	ui.Text(func() string {
+		conns := p.conns.Get()
+		var total int
+		var down, up int64
+		if conns != nil {
+			total = len(conns.Connections)
+			down, up = conns.DownloadTotal, conns.UploadTotal
 		}
-		conn := rows[row]
-		m.Item(T("复制主机")).OnClick(func() {
-			copyText(connHost(conn))
+		summary := fmt.Sprintf(T("活动连接 %d · 下载 %s · 上传 %s"), total, humanBytes(down), humanBytes(up))
+		if strings.TrimSpace(p.connFilter.Get()) != "" {
+			summary += fmt.Sprintf(T(" · 匹配 %d"), len(p.filteredConnections()))
+		}
+		return summary
+	}).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+	ui.Show(func() bool { return p.connErr.Get() != "" }, func() {
+		ui.Text(func() string { return T("读取连接失败: ") + p.connErr.Get() }).
+			Style(style.FontSize(11), style.TextColor(style.Palette.Danger), style.SingleLine(true))
+	})
+	ui.Show(func() bool { return p.conns.Get() == nil }, func() {
+		emptyState(T("正在读取连接…"), "")
+	})
+	ui.Show(func() bool { return p.conns.Get() != nil && len(p.filteredConnections()) == 0 }, func() {
+		emptyState(T("暂无匹配的连接"), T("有新的连接时会自动出现在这里。"))
+	})
+	ui.Show(func() bool { return p.conns.Get() != nil && len(p.filteredConnections()) > 0 }, func() {
+		cols := []ui.TableColumn{
+			{Title: T("主机"), MinWidth: 120},
+			{Title: T("匹配规则"), Width: 110, MinWidth: 70},
+			{Title: T("链路"), Width: 90, MinWidth: 60},
+			{Title: T("流量"), Width: 124, MinWidth: 80, Align: style.End},
+		}
+		t := dataTable(func() []core.Connection { return p.filteredConnections() },
+			func(conn core.Connection) string { return conn.ID }, cols, func(conn core.Connection, col int) {
+				switch col {
+				case 0:
+					// Middle ellipsis keeps the port: "api.example.com:443" cut
+					// at the end says nothing about where the connection went.
+					ui.Text(connHost(conn)).Style(style.SingleLine(true)).TruncateMiddle()
+				case 1:
+					ui.Text(connRule(conn)).Style(style.SingleLine(true)).TruncateMiddle()
+				case 2:
+					ui.Text(connChain(conn)).Style(style.SingleLine(true)).TruncateMiddle()
+				default:
+					ui.Textf("↓%s ↑%s",
+						compactBytes(conn.Download), compactBytes(conn.Upload)).Style(style.FontSize(11), style.SingleLine(true))
+				}
+			})
+		t.Rows.Select(p.connSel)
+		t.Rows.OnActivate(func(conn core.Connection) { go p.showConnDetail(conn) })
+		t.CellMenu(func(m *ui.Menu, conn core.Connection, col int) {
+			m.Item(T("复制主机")).OnClick(func() { copyText(connHost(conn)) })
+			m.Item(T("复制进程")).OnClick(func() { copyText(connProcess(conn)) })
+			m.Item(T("复制规则")).OnClick(func() { copyText(connRule(conn)) })
+			m.Item(T("复制链路")).OnClick(func() { copyText(connChain(conn)) })
+			m.Separator()
+			m.Item(T("关闭此连接")).OnClick(func() { go p.app.closeConnection(conn.ID) })
 		})
-		m.Item(T("复制进程")).OnClick(func() {
-			copyText(connProcess(conn))
-		})
-		m.Item(T("复制规则")).OnClick(func() {
-			copyText(connRule(conn))
-		})
-		m.Item(T("复制链路")).OnClick(func() {
-			copyText(connChain(conn))
-		})
-		m.Separator()
-		m.Item(T("关闭此连接")).OnClick(func() {
-			go p.app.closeConnection(conn.ID)
-		})
-	}
-	cols := []ui.TableColumn{
-		{Title: T("主机"), MinWidth: 120},
-		{Title: T("匹配规则"), Width: 110, MinWidth: 70},
-		{Title: T("链路"), Width: 90, MinWidth: 60},
-		{Title: T("流量"), Width: 124, MinWidth: 80, Align: style.End},
-	}
-	submitted := table.Table(table.Props{
-		State:   &p.connTable,
-		Columns: cols,
-		Rows:    len(rows),
-		Cell: func(row, col int) {
-			conn := rows[row]
-			switch col {
-			case 0:
-				// Middle ellipsis keeps the port: "api.example.com:443" cut at
-				// the end says nothing about where the connection went.
-				ui.Text(connHost(conn)).Style(style.SingleLine(true)).TruncateMiddle()
-			case 1:
-				ui.Text(connRule(conn)).Style(style.SingleLine(true)).TruncateMiddle()
-			case 2:
-				ui.Text(connChain(conn)).Style(style.SingleLine(true)).TruncateMiddle()
-			default:
-				ui.Textf("↓%s ↑%s",
-					compactBytes(conn.Download), compactBytes(conn.Upload)).Style(style.FontSize(11), style.SingleLine(true))
-			}
-		},
-	}).Grow(1).KeepScrollbars(true).ScrollbarAxes(false, true).Submitted()
-	if submitted && p.connSel >= 0 && p.connSel < len(rows) {
-		conn := rows[p.connSel]
-		go p.showConnDetail(conn)
-	}
+	})
 	ui.Text(T("双击一行查看连接详情")).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
 }
 
 // rulesView lists the rules in the order the core matches them, with a
 // filter for finding which rule sends a domain somewhere.
 func (p *panelApp) rulesView() {
-	rules := p.filteredRules()
-	// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.ruleFilter in a *ui.Signal and pass it
-	ui.TextInput(&p.ruleFilter).Placeholder(T("搜索规则…")).Style(style.Width(style.Fill))
-	ui.Textf(T("共 %d 条规则"), len(rules)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-	if len(p.rules) == 0 {
-		empty.Empty(empty.Props{Title: T("正在读取规则…")})
-		return
-	}
-	if len(rules) == 0 {
-		empty.Empty(empty.Props{Title: T("暂无匹配的规则")})
-		return
-	}
-	cols := []ui.TableColumn{
-		{Title: T("类型"), Width: 130, MinWidth: 70},
-		{Title: T("内容"), MinWidth: 120},
-		{Title: T("策略"), Width: 140, MinWidth: 80},
-	}
-	table.Table(table.Props{
-		State:   &p.ruleTable,
-		Columns: cols,
-		Rows:    len(rules),
-		Cell: func(row, col int) {
-			rule := rules[row]
-			switch col {
-			case 0:
-				ui.Text(rule.Type).Style(style.SingleLine(true))
-			case 1:
-				ui.Text(orDash(rule.Payload)).Style(style.SingleLine(true)).TruncateMiddle()
-			default:
-				ui.Text(orDash(rule.Proxy)).Style(style.SingleLine(true))
-			}
-		},
-	}).Grow(1).KeepScrollbars(true).ScrollbarAxes(false, true)
+	ui.TextInput(p.ruleFilter).Placeholder(T("搜索规则…")).Style(style.Width(style.Fill))
+	ui.Text(func() string { return fmt.Sprintf(T("共 %d 条规则"), len(p.filteredRules())) }).
+		Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+	ui.Show(func() bool { return len(p.rules.Get()) == 0 }, func() {
+		emptyState(T("正在读取规则…"), "")
+	})
+	ui.Show(func() bool { return len(p.rules.Get()) > 0 && len(p.filteredRules()) == 0 }, func() {
+		emptyState(T("暂无匹配的规则"), "")
+	})
+	ui.Show(func() bool { return len(p.rules.Get()) > 0 && len(p.filteredRules()) > 0 }, func() {
+		cols := []ui.TableColumn{
+			{Title: T("类型"), Width: 130, MinWidth: 70},
+			{Title: T("内容"), MinWidth: 120},
+			{Title: T("策略"), Width: 140, MinWidth: 80},
+		}
+		dataTable(func() []core.Rule { return p.filteredRules() },
+			func(r core.Rule) string { return r.Type + "|" + r.Payload + "|" + r.Proxy }, cols, func(rule core.Rule, col int) {
+				switch col {
+				case 0:
+					ui.Text(rule.Type).Style(style.SingleLine(true))
+				case 1:
+					ui.Text(orDash(rule.Payload)).Style(style.SingleLine(true)).TruncateMiddle()
+				default:
+					ui.Text(orDash(rule.Proxy)).Style(style.SingleLine(true))
+				}
+			})
+	})
 }
 
 // filteredConnections applies the search box to host, process, rule and
 // chain; an empty query keeps the newest-first order from the core.
 func (p *panelApp) filteredConnections() []core.Connection {
-	if p.conns == nil {
+	conns := p.conns.Get()
+	if conns == nil {
 		return nil
 	}
-	all := p.conns.Connections
-	q := strings.ToLower(strings.TrimSpace(p.connFilter))
+	all := conns.Connections
+	q := strings.ToLower(strings.TrimSpace(p.connFilter.Get()))
 	if q == "" {
 		return all
 	}
@@ -291,12 +253,13 @@ func (p *panelApp) filteredConnections() []core.Connection {
 
 // filteredRules applies the search box to type, payload and policy.
 func (p *panelApp) filteredRules() []core.Rule {
-	q := strings.ToLower(strings.TrimSpace(p.ruleFilter))
+	all := p.rules.Get()
+	q := strings.ToLower(strings.TrimSpace(p.ruleFilter.Get()))
 	if q == "" {
-		return p.rules
+		return all
 	}
-	out := make([]core.Rule, 0, len(p.rules))
-	for _, rule := range p.rules {
+	out := make([]core.Rule, 0, len(all))
+	for _, rule := range all {
 		hay := strings.ToLower(rule.Type + " " + rule.Payload + " " + rule.Proxy)
 		if strings.Contains(hay, q) {
 			out = append(out, rule)
