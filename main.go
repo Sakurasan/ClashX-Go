@@ -174,7 +174,7 @@ func (a *app) ready() {
 		// item with an NSMenu does.
 		a.tray.OnRightClick(showMenu)
 	}
-	a.panel = &panelApp{app: a, connSel: -1}
+	a.panel = newPanelApp(a)
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:   T("ClashX 设置"),
 		Width:   520,
@@ -793,10 +793,23 @@ func (a *app) showToast(title, desc string) {
 	if a.settings != nil && a.settings.noNotify {
 		return
 	}
-	if a.panel != nil {
-		a.panel.toast = &toastMsg{title: title, desc: desc}
-		a.win.Update(func() {})
+	if a.panel == nil || a.panel.ctx == nil {
+		return
 	}
+	// AddToast runs on the window's thread, where the toasts belong.
+	a.panel.ctx.Post(func() {
+		a.panel.ctx.AddToast(ui.Toast{Title: title, Description: desc})
+	})
+}
+
+// bump rebuilds the settings pages from the app's current state, for a
+// change a page cannot follow through a signal alone (the rules list, the
+// language).
+func (a *app) bump() {
+	if a.panel == nil {
+		return
+	}
+	a.win.Update(func() { a.panel.bump() })
 }
 
 // showSettings opens the settings window next to the tray icon.

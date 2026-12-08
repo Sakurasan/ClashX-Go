@@ -136,6 +136,65 @@ type settingsJSON struct {
 }
 
 // loadSettings reads persisted settings from the app config dir.
+// settingsSignals holds the settings the preferences window edits, one
+// signal per control: an input or a switch binds to it, the user's edit
+// updates it, and persistSettings writes it back to the settings and disk.
+type settingsSignals struct {
+	tunDNS, mixedPort, controller, secret, suspendSSIDs, benchmarkURL, proxyBypass, configPath *ui.Signal[string]
+	startAtLogin, noNotify, autoCheckUpd, ipv6, allowLAN, dnsProxy, blockQUIC, showTraffic     *ui.Signal[bool]
+}
+
+func newSettingsSignals(s *settings) *settingsSignals {
+	return &settingsSignals{
+		tunDNS: ui.NewSignal(s.tunDNS), mixedPort: ui.NewSignal(s.mixedPort),
+		controller: ui.NewSignal(s.controller), secret: ui.NewSignal(s.secret),
+		suspendSSIDs: ui.NewSignal(s.suspendSSIDs), benchmarkURL: ui.NewSignal(s.benchmarkURL),
+		proxyBypass: ui.NewSignal(s.proxyBypass), configPath: ui.NewSignal(s.configPath),
+		startAtLogin: ui.NewSignal(s.startAtLogin), noNotify: ui.NewSignal(s.noNotify),
+		autoCheckUpd: ui.NewSignal(s.autoCheckUpd), ipv6: ui.NewSignal(s.ipv6),
+		allowLAN: ui.NewSignal(s.allowLAN), dnsProxy: ui.NewSignal(s.dnsProxy),
+		blockQUIC: ui.NewSignal(s.blockQUIC), showTraffic: ui.NewSignal(s.showTraffic),
+	}
+}
+
+// persistSettings writes an edit back into the settings and to disk. It is
+// called while the window's view is built, so the watchers live as long as
+// the window does.
+func (p *panelApp) persistSettings() {
+	st := p.app.settings
+	sg := p.sg
+	bindSetting(sg.tunDNS, &st.tunDNS, st)
+	bindSetting(sg.mixedPort, &st.mixedPort, st)
+	bindSetting(sg.controller, &st.controller, st)
+	bindSetting(sg.secret, &st.secret, st)
+	bindSetting(sg.suspendSSIDs, &st.suspendSSIDs, st)
+	bindSetting(sg.benchmarkURL, &st.benchmarkURL, st)
+	bindSetting(sg.proxyBypass, &st.proxyBypass, st)
+	bindSetting(sg.configPath, &st.configPath, st)
+	bindSetting(sg.startAtLogin, &st.startAtLogin, st)
+	bindSetting(sg.noNotify, &st.noNotify, st)
+	bindSetting(sg.autoCheckUpd, &st.autoCheckUpd, st)
+	bindSetting(sg.ipv6, &st.ipv6, st)
+	bindSetting(sg.allowLAN, &st.allowLAN, st)
+	bindSetting(sg.dnsProxy, &st.dnsProxy, st)
+	bindSetting(sg.blockQUIC, &st.blockQUIC, st)
+	bindSetting(sg.showTraffic, &st.showTraffic, st)
+}
+
+// bindSetting writes sig's value into dst when the user changes it, and
+// saves the settings then; loading the window does not count as a change.
+func bindSetting[T comparable](sig *ui.Signal[T], dst *T, st *settings) {
+	prev := sig.Peek()
+	ui.Watch(sig.Get, func(v T) {
+		if v == prev {
+			return
+		}
+		prev = v
+		*dst = v
+		saveSettings(coreDir(), st)
+	})
+}
+
 func loadSettings(dir string) *settings {
 	s := &settings{
 		mixedPort:      "7890",
@@ -264,15 +323,15 @@ func saveSettings(dir string, s *settings) {
 		SystemProxy:    s.systemProxy,
 		AllowLAN:       s.allowLAN,
 		TUN:            s.tun,
-		BlockQUIC:      &s.blockQUIC,
-		DNSProxy:       &s.dnsProxy,
+		BlockQUIC:      p.sg.blockQUIC,
+		DNSProxy:       p.sg.dnsProxy,
 		TunDNS:         s.tunDNS,
 		IPv6:           s.ipv6,
 		BenchmarkURL:   s.benchmarkURL,
 		ProxyBypass:    s.proxyBypass,
 		SuspendSSIDs:   s.suspendSSIDs,
 		NoNotify:       s.noNotify,
-		AutoCheckUpd:   &s.autoCheckUpd,
+		AutoCheckUpd:   p.sg.autoCheckUpd,
 		UpdateChannel:  s.updateChannel,
 		AppRules:       s.appRules,
 		Selections:     s.selections,
@@ -280,7 +339,7 @@ func saveSettings(dir string, s *settings) {
 		Lang:           s.lang,
 		Mode:           s.mode,
 		ProxyBackup:    s.proxyBackup,
-		ShowTraffic:    &s.showTraffic,
+		ShowTraffic:    p.sg.showTraffic,
 	}
 	data, err := json.MarshalIndent(w, "", "  ")
 	if err != nil {
@@ -297,7 +356,6 @@ func (p *panelApp) settingsPane() {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(14)).Children(func() {
 		settingsGroup(T("语言"), func() {
 			settingsRow(T("界面语言"), func() {
-				// TODO(mygo 1.0): .Background(style.Palette.Text.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Style(style.Padding(2), style.Radius(7), style.Background(style.Palette.Text.Alpha(0.08))).Children(func() {
 					choiceSegment(T("跟随系统"), s.lang == "", func() { p.app.setLanguage("") })
 					choiceSegment("简体中文", s.lang == "zh", func() { p.app.setLanguage("zh") })
@@ -307,10 +365,12 @@ func (p *panelApp) settingsPane() {
 			ui.Text(T("跟随系统时使用 macOS 的首选语言。")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
 		settingsGroup("", func() {
-			settingsSwitch(T("开机启动"), &s.startAtLogin, func() {
-				if err := mygo.App.SetOpenAtLogin(s.startAtLogin); err != nil {
+			settingsSwitch(T("开机启动"), p.sg.startAtLogin, func() {
+				want := p.sg.startAtLogin.Peek()
+				if err := mygo.App.SetOpenAtLogin(want); err != nil {
 					// Roll the switch back and surface the error.
-					s.startAtLogin = !s.startAtLogin
+					s.startAtLogin = !want
+					p.sg.startAtLogin.Set(s.startAtLogin)
 					msg := err.Error()
 					if strings.Contains(msg, "needs an app bundle") {
 						msg = "当前以开发模式运行（非 .app 包），登录项不可用；用 mygo build 打包运行后即可设置。"
@@ -320,14 +380,13 @@ func (p *panelApp) settingsPane() {
 				}
 				saveSettings(coreDir(), p.app.settings)
 			})
-			settingsSwitch(T("减少通知"), &s.noNotify, func() {
+			settingsSwitch(T("减少通知"), p.sg.noNotify, func() {
 				saveSettings(coreDir(), p.app.settings)
 			})
-			settingsSwitch(T("自动检查更新"), &s.autoCheckUpd, func() {
+			settingsSwitch(T("自动检查更新"), p.sg.autoCheckUpd, func() {
 				saveSettings(coreDir(), p.app.settings)
 			})
 			settingsRow(T("更新渠道"), func() {
-				// TODO(mygo 1.0): .Background(style.Palette.Text.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Style(style.Padding(2), style.Radius(7), style.Background(style.Palette.Text.Alpha(0.08))).Children(func() {
 					choiceSegment(T("稳定版"), s.updateChannel != "nightly", func() {
 						p.app.setUpdateChannel("stable")
@@ -340,52 +399,46 @@ func (p *panelApp) settingsPane() {
 			ui.Text(T("Nightly 为 main 分支的每日自动构建，可能不稳定。")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
 		settingsGroup(T("Clash 设置"), func() {
-			settingsSwitch(T("启用 IPv6"), &s.ipv6, func() {
+			settingsSwitch(T("启用 IPv6"), p.sg.ipv6, func() {
 				saveSettings(coreDir(), p.app.settings)
 			})
 			settingsInputRow(T("代理端口"), func(label ui.Element) {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.mixedPort in a *ui.Signal and pass it
-				ui.TextInput(&s.mixedPort).Style(style.Width(150)).LabelledBy(label)
+				ui.TextInput(p.sg.mixedPort).Style(style.Width(150)).LabelledBy(label)
 			})
 			settingsInputRow(T("Api 端口"), func(label ui.Element) {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.controller in a *ui.Signal and pass it
-				ui.TextInput(&s.controller).Style(style.Width(150)).LabelledBy(label)
+				ui.TextInput(p.sg.controller).Style(style.Width(150)).LabelledBy(label)
 			})
 			settingsInputRow(T("Api 密钥"), func(label ui.Element) {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.secret in a *ui.Signal and pass it
-				ui.TextInput(&s.secret).Placeholder(T("可选")).Style(style.Width(150)).LabelledBy(label)
+				ui.TextInput(p.sg.secret).Placeholder(T("可选")).Style(style.Width(150)).LabelledBy(label)
 			})
-			settingsSwitch(T("允许局域网控制（不推荐）"), &s.allowLAN, func() {
+			settingsSwitch(T("允许局域网控制（不推荐）"), p.sg.allowLAN, func() {
 				saveSettings(coreDir(), p.app.settings)
 			})
 			ui.Text(T("保存并重启核心后生效")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
 		settingsGroup(T("在特定 WiFi SSID 下自动暂停"), func() {
 			ui.Text(T("使用英文逗号 (,) 分隔")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.suspendSSIDs in a *ui.Signal and pass it
-			ui.TextInput(&s.suspendSSIDs)
+			ui.TextInput(p.sg.suspendSSIDs)
 		})
 		settingsGroup(T("代理延迟测试地址"), func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.benchmarkURL in a *ui.Signal and pass it
-			ui.TextInput(&s.benchmarkURL).Placeholder(defaultBenchmarkURL)
+			ui.TextInput(p.sg.benchmarkURL).Placeholder(defaultBenchmarkURL)
 		})
 		settingsGroup(T("忽略这些主机与域的代理设置"), func() {
 			ui.Text(T("使用英文逗号 (,) 分隔")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.proxyBypass in a *ui.Signal and pass it
-			ui.TextInput(&s.proxyBypass)
+			ui.TextInput(p.sg.proxyBypass)
 			ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
 				settingsAction(T("重置"), func() {
 					s.proxyBypass = defaultProxyBypass
+					p.sg.proxyBypass.Set(defaultProxyBypass)
 					saveSettings(coreDir(), p.app.settings)
-					p.app.win.Update(func() {})
+					p.bump()
 				})
 			})
 		})
 		settingsGroup(T("配置文件"), func() {
 			settingsInputRow(T("本地配置"), func(label ui.Element) {
 				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.configPath in a *ui.Signal and pass it
-					ui.TextInput(&s.configPath).Placeholder("config.yaml").Style(style.Width(240)).LabelledBy(label)
+					ui.TextInput(p.sg.configPath).Placeholder("config.yaml").Style(style.Width(240)).LabelledBy(label)
 					settingsAction(T("浏览…"), func() {
 						files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 							Title:   T("选择 Clash 配置"),
